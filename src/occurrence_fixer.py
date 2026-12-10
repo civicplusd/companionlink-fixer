@@ -265,25 +265,36 @@ def google_time(s: str, all_day: bool, tz: str) -> dict:
     return {"date": s[:10]} if all_day else {"dateTime": local(s).isoformat(), "timeZone": tz}
 
 
+def rfc3339(s: str) -> dt.datetime:
+    return dt.datetime.fromisoformat(s.replace("Z", "+00:00"))
+
+
 def same_time(a: dict, b: dict) -> bool:
     if "date" in a or "date" in b:
         return a.get("date") == b.get("date")
-    return dt.datetime.fromisoformat(a["dateTime"]) == dt.datetime.fromisoformat(b["dateTime"])
+    return rfc3339(a["dateTime"]) == rfc3339(b["dateTime"])
 
 
 def instance_at(svc, gid: str, orig: str, all_day: bool):
     """The Google occurrence of series gid that originally started at orig (local time), or None."""
     from googleapiclient.errors import HttpError
 
-    when = orig[:10] if all_day else local(orig).isoformat()
+    want = {"date": orig[:10]} if all_day else {"dateTime": local(orig).isoformat()}
+    events = svc.events()
+    req = events.instances(calendarId=calendar_id(), eventId=gid, originalStart=next(iter(want.values())),
+                           showDeleted=True)
     try:
-        items = svc.events().instances(calendarId=calendar_id(), eventId=gid, originalStart=when,
-                                       showDeleted=True, maxResults=5).execute(num_retries=3).get("items", [])
+        while req is not None:  # the match can come after empty pages
+            resp = req.execute(num_retries=3)
+            for item in resp.get("items", []):
+                if item.get("originalStartTime") and same_time(item["originalStartTime"], want):
+                    return item
+            req = events.instances_next(req, resp)
     except HttpError as e:
         if e.resp.status in (404, 410):
             return None
         raise
-    return items[0] if items else None
+    return None
 
 
 def run(dry_run: bool) -> None:
