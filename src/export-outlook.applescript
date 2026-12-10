@@ -79,7 +79,7 @@ on run
 	set spec to do shell script ". " & quoted form of (base & "config") & " >/dev/null 2>&1; printf %s \"${OUTLOOK_CALENDAR:-auto}\""
 	set FS to character id 31
 	set winStart to (current date) - 2 * days
-	set winEnd to (current date) + 183 * days
+	set winEnd to (current date) + 366 * days
 	set linkTable to (POSIX path of (path to application support folder from user domain)) & "CompanionLink/calendar-outlook-google.plist"
 	set linkedIds to paragraphs of (do shell script "/usr/bin/plutil -convert xml1 -o - " & quoted form of linkTable & " | /usr/bin/sed -n 's|.*<string>\\([0-9][0-9]*\\)</string>.*|\\1|p'")
 	set tmpPath to base & "state/outlook-occurrences.txt.tmp"

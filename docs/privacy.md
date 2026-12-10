@@ -8,13 +8,13 @@ This policy covers CompanionLink Fixer, the open-source software published at [g
 
 ## What it accesses
 
-- **Your Outlook calendar, on your Mac.** After each CompanionLink sync it reads, through Outlook's AppleScript interface, the events of the calendars CompanionLink syncs: one-time events from today to about 6 months ahead, and every recurring series. It reads them as Outlook's iCalendar data: times, repeat rules, title, location, description and free/busy status, plus details it doesn't use, such as the organizer and attendees.
+- **Your Outlook calendar, on your Mac.** After each CompanionLink sync it reads, through Outlook's AppleScript interface, the events of the calendars CompanionLink syncs: one-time events from today to about a year ahead, and every recurring series. It reads them as Outlook's iCalendar data: times, repeat rules, title, location, description and free/busy status, plus details it doesn't use, such as the organizer and attendees.
 - **CompanionLink's link table, on your Mac.** It reads which Google events CompanionLink created for which Outlook events.
-- **Your Google Calendar, with your permission.** With the `calendar.events.owned` permission you grant when signing in, it reads the events on the calendar CompanionLink syncs to, from today to about 6 months ahead. It changes only the events CompanionLink created there: it updates their time, title, location and free/busy status to match Outlook, and removes meetings that were cancelled or deleted in Outlook.
+- **Your Google Calendar, with your permission.** With the `calendar.events.owned` permission you grant when signing in, it reads the events on the calendar CompanionLink syncs to, from today on. While CompanionLink syncs, it changes only the events CompanionLink created there: it updates their time, title, location and free/busy status to match Outlook, and removes meetings that were cancelled or deleted in Outlook. If you turn on its own sync, it instead creates, updates and deletes its own events there: one for each Outlook occurrence in the next year, with Outlook's title, time, location, description, free/busy status and private flag, plus the meeting's iCalendar UID and original start as private event properties so it can find the event again. When you switch, it also ends CompanionLink's events from today on.
 
 ## How it uses that data
 
-Only to make CompanionLink's events in Google Calendar match Outlook, and, if you turn on the comparison, to write a report of how they differ to a file on your Mac. It doesn't change other events, attendees, descriptions or reminders, and it doesn't send updates to guests. It doesn't use the data for advertising, analytics, profiling or training AI models.
+Only to make Google Calendar match Outlook, and, if you turn on the comparison, to write a report of how they differ to a file on your Mac. It changes no events except CompanionLink's and its own. It doesn't change attendees, or the descriptions and reminders of CompanionLink's events; its own events use your calendar's default notifications. It doesn't send updates to guests. It doesn't use the data for advertising, analytics, profiling or training AI models.
 
 ## Where data is stored
 

@@ -8,19 +8,24 @@ NAME="you"
 # Minutes between syncs.
 INTERVAL_MINUTES="30"
 
-# Outlook calendar to read changed occurrences from: "auto" uses the calendars holding the events
+# Outlook calendar to read: "auto" uses the calendars holding the events
 # CompanionLink has synced, or give a calendar name (as shown in Outlook) or its numeric id.
 OUTLOOK_CALENDAR="auto"
 
-# Google calendar to fix: "auto" uses the one CompanionLink writes to (from its link table),
-# or give a calendar id ("primary" for your main calendar).
+# Google calendar to fix, or with SYNC="own" to sync to: "auto" uses the one CompanionLink writes
+# to (from its link table), or give a calendar id ("primary" for your main calendar).
 GOOGLE_CALENDAR="auto"
 
-# What the occurrence fixer and the location and cancellation repair do after each sync:
-# "dry-run" only logs what they would change to fixer.log, "apply" makes the changes in Google,
-# "off" skips them.
+# Who syncs Outlook to Google: "companionlink", or "own" to sync without it (experimental; see
+# "Syncing without CompanionLink" in the README before switching).
+SYNC="companionlink"
+
+# With SYNC="companionlink": what the occurrence fixer and the location and cancellation repair do
+# after each sync. "dry-run" only logs what they would change to fixer.log, "apply" makes the
+# changes in Google, "off" skips them.
 FIXER="dry-run"
 
-# Experimental: "on" compares Google with Outlook after each sync, without changing either, and
-# writes the differences to state/compare-report.txt (a summary goes to compare.log).
+# Experimental, with SYNC="companionlink": "on" compares Google with Outlook after each sync,
+# without changing either, and writes the differences to state/compare-report.txt (a summary goes
+# to compare.log).
 COMPARE="off"

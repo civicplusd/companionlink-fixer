@@ -15,6 +15,7 @@ Keeps [CompanionLink Sync for Outlook](https://www.companionlink.com/)'s Outlook
   - It changes time, title, location and free/busy, and removes occurrences that were cancelled or deleted in Outlook.
   - It only touches events CompanionLink created. It never changes attendees, descriptions or reminders, and it doesn't notify guests.
 - **Location and cancellation repair.** Outlook wraps long lines, and CompanionLink keeps a space where each line wrapped, so long locations such as Zoom links get a space in the middle and break. CompanionLink also leaves one-time meetings cancelled in Outlook in Google. After the occurrence fixer, `calendar_sync.py repair` sets the location of each of CompanionLink's events back to Outlook's and removes those cancelled meetings, from today on.
+- **Own sync (experimental).** With `SYNC="own"` it replaces CompanionLink's sync: each Outlook occurrence becomes its own Google event. See [Syncing without CompanionLink](#syncing-without-companionlink-experimental).
 
 Everything runs on your Mac. Privacy policy: <https://civicplusd.github.io/companionlink-fixer/privacy.html>
 
@@ -57,15 +58,16 @@ Settings live in `~/Library/Application Support/CompanionLinkSyncTrigger/config`
 | --- | --- | --- |
 | `NAME` | your login name | Used in the LaunchAgent label `local.<NAME>.companionlink-sync-trigger` |
 | `INTERVAL_MINUTES` | `30` | Minutes between syncs |
-| `OUTLOOK_CALENDAR` | `auto` | Outlook calendar to read changed occurrences from. `auto` uses the calendars holding the events CompanionLink has synced. You can also give a calendar name or numeric id. |
-| `GOOGLE_CALENDAR` | `auto` | Google calendar to fix. `auto` uses the calendar CompanionLink writes to, from its link table. You can also give a calendar id, or `primary`. |
-| `FIXER` | `dry-run` | What the occurrence fixer and the location and cancellation repair do after each sync. `dry-run` only logs what it would change to `fixer.log`. `apply` makes the changes in Google. `off` skips it. |
-| `COMPARE` | `off` | Experimental. `on` compares Google with Outlook after each sync. See below. |
+| `OUTLOOK_CALENDAR` | `auto` | Outlook calendar to read. `auto` uses the calendars holding the events CompanionLink has synced. You can also give a calendar name or numeric id. |
+| `GOOGLE_CALENDAR` | `auto` | Google calendar to fix, or with `SYNC="own"` to sync to. `auto` uses the calendar CompanionLink writes to, from its link table. You can also give a calendar id, or `primary`. |
+| `SYNC` | `companionlink` | Who syncs Outlook to Google: `companionlink`, or `own` (see below). |
+| `FIXER` | `dry-run` | With `SYNC="companionlink"`: what the occurrence fixer and the location and cancellation repair do after each sync. `dry-run` only logs what it would change to `fixer.log`. `apply` makes the changes in Google. `off` skips it. |
+| `COMPARE` | `off` | Experimental, with `SYNC="companionlink"`. `on` compares Google with Outlook after each sync. See below. |
 
 ## Comparing Google with Outlook (experimental)
 
 This is the first step toward syncing without CompanionLink. With `COMPARE="on"`, each successful sync also runs `calendar_sync.py compare`, which changes nothing in Outlook or Google:
-1. The helper exports each Outlook event in the next 6 months, and every recurring series, as Outlook's iCalendar text.
+1. The helper exports each Outlook event in the next year, and every recurring series, as Outlook's iCalendar text.
 2. `calendar_sync.py` expands that into individual occurrences: repeat rules, deleted dates and changed occurrences, in each event's own time zone.
 3. It matches those occurrences with what Google shows for the events CompanionLink created.
 4. It writes every difference to `state/compare-report.txt`:
@@ -74,6 +76,23 @@ This is the first step toward syncing without CompanionLink. With `COMPARE="on"`
    - different time, title, location or free/busy.
 
    It also appends a one-line summary to `compare.log`.
+
+## Syncing without CompanionLink (experimental)
+
+With `SYNC="own"`, CompanionLink isn't used. The helper only exports Outlook, and `calendar_sync.py run` makes Google match it:
+- Each Outlook occurrence in the next year becomes its own Google event, with Outlook's title, time, location, description, free/busy status and private flag, and your calendar's default notifications.
+- A private property on each event holds the meeting's iCalendar UID and original start, so a moved or changed occurrence updates the same event.
+- Cancelled and deleted meetings are removed. Events before today are left alone.
+- It deletes nothing while any Outlook item can't be read, and it stops if a run would delete more than a quarter of its events.
+
+It needs the Google sign-in below. To switch, run these in `~/Library/Application Support/CompanionLinkSyncTrigger` right after a sync, while the Outlook export is fresh:
+1. `.venv/bin/python calendar_sync.py run --dry-run` lists the events it would create.
+2. `.venv/bin/python calendar_sync.py run` creates them. Until step 3, Google shows each meeting twice.
+3. `.venv/bin/python calendar_sync.py retire --dry-run`, then the same without `--dry-run`, ends CompanionLink's events from today on. It deletes its future events and ends its recurring series yesterday, so past meetings stay.
+4. Set `SYNC="own"` in `config`.
+5. Quit CompanionLink and remove it from your Login Items. If it synced again, it would bring its events back.
+
+`auto` for `OUTLOOK_CALENDAR` and `GOOGLE_CALENDAR` still reads CompanionLink's link table, so set both explicitly before deleting CompanionLink's files.
 
 ## Google sign-in for the occurrence fixer
 
@@ -110,7 +129,8 @@ All in `~/Library/Application Support/CompanionLinkSyncTrigger/`:
 | File | Contents |
 | --- | --- |
 | `trigger.log` | Every sync attempt and its outcome |
-| `fixer.log` | What the occurrence fixer changed |
+| `fixer.log` | What the occurrence fixer and the repair changed |
+| `sync.log` | What the own sync changed (`SYNC="own"`) |
 | `compare.log` | One line per comparison of Google with Outlook (`COMPARE="on"`) |
 | `last-result` | Outcome of the latest sync |
 | `state/` | Google sign-in, latest Outlook export, notification timestamps |

@@ -1,9 +1,17 @@
-"""Compares and repairs Google Calendar against the whole Outlook calendar, the first step toward
-syncing without CompanionLink.
+"""Syncs Outlook to Google Calendar without CompanionLink (SYNC="own" in config): every Outlook
+occurrence in the next DAYS_AHEAD days becomes its own Google event, tagged with the meeting's
+iCalendar UID and the occurrence's original start, so a moved or changed occurrence updates the same
+event. While CompanionLink still syncs, repair and compare work on its events instead.
 
 Reads state/outlook-calendar.txt, written by export-outlook.applescript: each single event in the
 window and every recurring series, as Outlook's iCalendar text.
 
+  calendar_sync.py run [--dry-run] [--calendar ID] [--force]
+      Create, update and delete this sync's events so Google matches Outlook from today on, on
+      GOOGLE_CALENDAR from config unless --calendar is given.
+  calendar_sync.py retire [--dry-run]
+      End CompanionLink's events from today on: delete its future events, and end its recurring
+      series yesterday so past meetings stay.
   calendar_sync.py repair [--dry-run] [--force]
       While CompanionLink syncs: set the locations it broke back to Outlook's, and remove the
       one-time meetings cancelled in Outlook that it left in Google.
@@ -29,8 +37,10 @@ import occurrence_fixer as fx
 
 CAL_EXPORT = fx.STATE / "outlook-calendar.txt"
 REPORT = fx.STATE / "compare-report.txt"
-DAYS_AHEAD = 180
+DAYS_AHEAD = 365
+TAG, KEY = "clfix", "clfixKey"  # private extended properties on this sync's events
 EXPORT_MAX_AGE = 15 * 60
+MAX_DELETE_SHARE = 0.25  # more deletions than this in one run needs --force
 FIELDS = ("time", "title", "location", "free/busy")
 
 VTIMEZONE = re.compile(r"BEGIN:VTIMEZONE.*?END:VTIMEZONE\r\n", re.S)
@@ -61,6 +71,12 @@ def point(v):
 
 def google_point(t: dict):
     return dt.date.fromisoformat(t["date"]) if "date" in t else point(fx.rfc3339(t["dateTime"]))
+
+
+def google_time(v) -> dict:
+    if isinstance(v, dt.datetime):
+        return {"dateTime": v.astimezone(fx.ZONE).isoformat(), "timeZone": fx.TZ_NAME}
+    return {"date": v.isoformat()}
 
 
 def text(v) -> str:
@@ -120,6 +136,33 @@ def expand(lo, hi):
     return out, unreadable
 
 
+def key_of(o: dict) -> str:
+    """The UID plus the original start of a series' occurrence, or plus the Outlook id of a single
+    event: separate single events can share a UID."""
+    return f"{o['uid']}|{o['orig'].isoformat() if o['orig'] else o['oid']}"
+
+
+def wanted(o: dict) -> dict:
+    return dict(summary=o["title"], location=o["location"], description=o["description"],
+                start=google_time(o["start"]), end=google_time(o["end"]),
+                transparency=o["transparency"], visibility=o["visibility"])
+
+
+def changes(o: dict, it: dict) -> dict:
+    """The fields of Google event it that differ from Outlook occurrence o."""
+    want, patch = wanted(o), {}
+    for f in ("summary", "location", "description"):
+        if text(it.get(f)) != want[f]:
+            patch[f] = want[f]
+    if google_point(it["start"]) != o["start"] or google_point(it["end"]) != o["end"]:
+        patch["start"], patch["end"] = want["start"], want["end"]
+    if it.get("transparency", "opaque") != want["transparency"]:
+        patch["transparency"] = want["transparency"]
+    if it.get("visibility", "default") != want["visibility"]:
+        patch["visibility"] = want["visibility"]
+    return patch
+
+
 def listed(svc, cal: str, **query):
     """All items of an events.list query, across pages."""
     events = svc.events()
@@ -128,6 +171,65 @@ def listed(svc, cal: str, **query):
         resp = req.execute(num_retries=5)
         yield from resp.get("items", [])
         req = events.list_next(req, resp)
+
+
+def run(dry_run: bool, cal: str, force: bool) -> None:
+    check_export(dry_run, force)
+    lo, hi = window()
+    occs, unreadable = expand(lo, hi)
+    desired = {}
+    for o in occs:
+        if o["cancelled"]:
+            continue
+        if (k := key_of(o)) in desired:
+            fx.log(f"skipped {shown(o['start'])}  {o['title']}: same meeting and time as {desired[k]['title']!r}")
+        else:
+            desired[k] = o
+
+    svc = fx.service()
+    actual, dupes = {}, []
+    for it in listed(svc, cal, privateExtendedProperty=f"{TAG}=1", timeMin=lo.isoformat(), timeMax=hi.isoformat(),
+                     fields="nextPageToken,items(id,summary,location,description,start,end,transparency,"
+                            "visibility,extendedProperties)"):
+        k = it.get("extendedProperties", {}).get("private", {}).get(KEY)
+        if k in actual:
+            dupes.append(it)
+        else:
+            actual[k] = it
+
+    creates = [k for k in desired if k not in actual]
+    updates = {k: p for k in desired.keys() & actual.keys() if (p := changes(desired[k], actual[k]))}
+    deletes = [actual[k] for k in actual if k not in desired]
+    if unreadable:
+        fx.log(f"not deleting anything: {len(unreadable)} Outlook items couldn't be read: {', '.join(unreadable)}")
+        deletes = []
+    if not desired and actual:
+        sys.exit("the Outlook export has no events; not deleting all of Google's")
+    if len(deletes) > max(10, MAX_DELETE_SHARE * len(actual)) and not force:
+        sys.exit(f"{len(deletes)} of {len(actual)} events would be deleted; check, then pass --force")
+
+    verb = (lambda past, future: future) if dry_run else (lambda past, future: past)
+    events = svc.events()
+    for k in sorted(creates, key=lambda k: str(desired[k]["start"])):
+        o = desired[k]
+        fx.log(f"{verb('created', 'would create')} {shown(o['start'])}  {o['title']}")
+        if not dry_run:
+            body = wanted(o) | {"reminders": {"useDefault": True},
+                                "extendedProperties": {"private": {TAG: "1", KEY: k}}}
+            events.insert(calendarId=cal, body=body, sendUpdates="none").execute(num_retries=5)
+    for k, patch in sorted(updates.items(), key=lambda kv: str(desired[kv[0]]["start"])):
+        o = desired[k]
+        fx.log(f"{verb('updated', 'would update')} {shown(o['start'])}  {o['title']}: {', '.join(sorted(patch))}")
+        if not dry_run:
+            events.patch(calendarId=cal, eventId=actual[k]["id"], body=patch, sendUpdates="none").execute(num_retries=5)
+    for it in deletes + dupes:
+        fx.log(f"{verb('deleted', 'would delete')} {shown(google_point(it['start']))}  {it.get('summary', '')}")
+        if not dry_run:
+            events.delete(calendarId=cal, eventId=it["id"], sendUpdates="none").execute(num_retries=5)
+    fx.log(f"{'DRY RUN ' if dry_run else ''}{len(desired)} Outlook occurrences from {lo:%b %d} to {hi:%b %d %Y}: "
+           f"{len(creates)} {verb('created', 'to create')}, {len(updates)} {verb('updated', 'to update')}, "
+           f"{len(deletes) + len(dupes)} {verb('deleted', 'to delete')}, "
+           f"{len(desired) - len(creates) - len(updates)} unchanged")
 
 
 def series_locations() -> dict[str, str]:
@@ -179,6 +281,68 @@ def repair(dry_run: bool, force: bool) -> None:
             fixed += 1
     fx.log(f"{'DRY RUN ' if dry_run else ''}repair of {len(targets)} CompanionLink events from {lo:%b %d}: "
            f"{fixed} locations {'to fix' if dry_run else 'fixed'}, {removed} cancelled {'to remove' if dry_run else 'removed'}")
+
+
+def until(rule: str, lo: dt.datetime, all_day: bool) -> str:
+    """rule ("RRULE:...") ending before lo; COUNT and any later UNTIL are replaced."""
+    head, _, params = rule.partition(":")
+    parts = [p for p in params.split(";") if not p.startswith(("UNTIL=", "COUNT="))]
+    stamp = ((lo.date() - dt.timedelta(days=1)).strftime("%Y%m%d") if all_day
+             else (lo - dt.timedelta(seconds=1)).astimezone(dt.timezone.utc).strftime("%Y%m%dT%H%M%SZ"))
+    return f"{head}:{';'.join(parts + ['UNTIL=' + stamp])}"
+
+
+def retire(dry_run: bool) -> None:
+    from googleapiclient.errors import HttpError
+
+    lo, _ = window()
+    svc, cal = fx.service(), fx.calendar_id()
+    linked = set(fx.links().values())
+    later, singles = {}, {}  # series id -> its occurrences from today on; single id -> event
+    for it in listed(svc, cal, timeMin=lo.isoformat(), timeMax=(lo + dt.timedelta(days=730)).isoformat(),
+                     fields="nextPageToken,items(id,summary,start,recurringEventId,originalStartTime)"):
+        if it.get("recurringEventId") in linked:
+            later.setdefault(it["recurringEventId"], []).append(it)
+        elif it["id"] in linked:
+            singles[it["id"]] = it
+    events = svc.events()
+    verb = "would" if dry_run else "did"
+    ended = deleted = 0
+    for gid in sorted(later):
+        try:
+            m = events.get(calendarId=cal, eventId=gid).execute(num_retries=5)
+        except HttpError as e:
+            if e.resp.status in (404, 410):
+                continue
+            raise
+        first = google_point(m["start"])
+        all_day = not isinstance(first, dt.datetime)
+        cut = lo.date() if all_day else lo
+        if first >= cut:
+            fx.log(f"{verb} delete series {m.get('summary', '')!r} (starts {shown(first)})")
+            if not dry_run:
+                events.delete(calendarId=cal, eventId=gid, sendUpdates="none").execute(num_retries=5)
+            deleted += 1
+            continue
+        if any(google_point(i["originalStartTime"]) >= cut for i in later[gid]):  # still repeats from today on
+            rules = [until(r, lo, all_day) if r.startswith("RRULE") else r for r in m.get("recurrence", [])]
+            fx.log(f"{verb} end series {m.get('summary', '')!r} yesterday (started {shown(first)})")
+            if not dry_run:
+                events.patch(calendarId=cal, eventId=gid, body={"recurrence": rules}, sendUpdates="none").execute(num_retries=5)
+            ended += 1
+        for i in later[gid]:  # occurrences moved here from before today outlive the series' end
+            if google_point(i["originalStartTime"]) < cut:
+                fx.log(f"{verb} delete {shown(google_point(i['start']))}  {i.get('summary', '')} (moved occurrence)")
+                if not dry_run:
+                    events.delete(calendarId=cal, eventId=i["id"], sendUpdates="none").execute(num_retries=5)
+                deleted += 1
+    for gid, it in sorted(singles.items(), key=lambda kv: str(google_point(kv[1]["start"]))):
+        fx.log(f"{verb} delete {shown(google_point(it['start']))}  {it.get('summary', '')}")
+        if not dry_run:
+            events.delete(calendarId=cal, eventId=gid, sendUpdates="none").execute(num_retries=5)
+        deleted += 1
+    fx.log(f"{'DRY RUN ' if dry_run else ''}CompanionLink's events from {lo:%b %d} on: "
+           f"{ended} series {'to end' if dry_run else 'ended'} yesterday, {deleted} {'to delete' if dry_run else 'deleted'}")
 
 
 def google_occurrences(svc, lo, hi, oid_of):
@@ -287,12 +451,22 @@ def main() -> None:
     socket.setdefaulttimeout(60)
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = ap.add_subparsers(dest="cmd", required=True)
+    p = sub.add_parser("run")
+    p.add_argument("--dry-run", action="store_true")
+    p.add_argument("--calendar", help="Google calendar id (default: GOOGLE_CALENDAR in config)")
+    p.add_argument("--force", action="store_true", help="allow an old export or many deletions")
+    p = sub.add_parser("retire")
+    p.add_argument("--dry-run", action="store_true")
     p = sub.add_parser("repair")
     p.add_argument("--dry-run", action="store_true")
     p.add_argument("--force", action="store_true", help="allow an old export")
     sub.add_parser("compare")
     a = ap.parse_args()
-    if a.cmd == "repair":
+    if a.cmd == "run":
+        run(a.dry_run, a.calendar or fx.calendar_id(), a.force)
+    elif a.cmd == "retire":
+        retire(a.dry_run)
+    elif a.cmd == "repair":
         repair(a.dry_run, a.force)
     else:
         compare()

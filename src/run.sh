@@ -5,11 +5,14 @@
 # occurrence_fixer.py, which patches the one-off meeting changes CompanionLink can't sync, then
 # calendar_sync.py repair (locations CompanionLink broke, cancelled one-time meetings), and with
 # COMPARE=on, calendar_sync.py's read-only comparison of Google with Outlook.
+# With SYNC=own CompanionLink isn't used: the helper only exports Outlook, and calendar_sync.py run
+# makes Google match it.
 B="$HOME/Library/Application Support/CompanionLinkSyncTrigger"
-FIXER=dry-run COMPARE=off
+SYNC=companionlink FIXER=dry-run COMPARE=off
 [[ -f "$B/config" ]] && source "$B/config"
 L="$B/trigger.log"
 F="$B/fixer.log"
+Y="$B/sync.log"
 S="$B/state"
 STALE_AFTER=$((2 * 3600))
 NOTIFY_EVERY=$((3 * 3600))
@@ -38,6 +41,14 @@ fix_occurrences() {   # needs the fixer's Google sign-in and an Outlook export f
     notify fixer "Fixing meetings in Google failed, see fixer.log. If the Google sign-in expired, run occurrence_fixer.py login."
   fi
 }
+sync_google() {   # SYNC=own: make Google match this run's Outlook export
+  if "$B/.venv/bin/python" "$B/calendar_sync.py" run >> "$Y" 2>&1; then
+    /bin/rm -f "$S/notice-own"
+  else
+    log "SYNC TO GOOGLE FAILED, see sync.log"
+    notify own "Syncing Outlook to Google failed, see sync.log. If the Google sign-in expired, run occurrence_fixer.py login."
+  fi
+}
 compare_calendars() {   # read-only report of how Google differs from Outlook (calendar_sync.py)
   [[ $COMPARE == on && -f "$S/google_token.json" && -f "$S/outlook-calendar.txt" ]] || return
   "$B/.venv/bin/python" "$B/calendar_sync.py" compare >> "$B/compare.log" 2>&1 || log "COMPARE FAILED, see compare.log"
@@ -49,7 +60,7 @@ compare_calendars() {   # read-only report of how Google differs from Outlook (c
 if ! /usr/bin/pgrep -xq "Microsoft Outlook"; then
   log "SKIP: Outlook is not running"
 else
-  "$B/fixmarker.sh"
+  [[ $SYNC == own ]] || "$B/fixmarker.sh"
   /bin/rm -f "$B/last-result"
   /usr/bin/open -W -g "$B/CompanionLink Sync Trigger.app" &
   opener=$!
@@ -68,8 +79,12 @@ else
   if [[ $outcome == DONE* ]]; then
     echo $now > "$S/last-success"
     /bin/rm -f "$S/notice-sync"
-    fix_occurrences
-    compare_calendars
+    if [[ $SYNC == own ]]; then
+      sync_google
+    else
+      fix_occurrences
+      compare_calendars
+    fi
   elif [[ $outcome == NEEDS_USER* ]]; then
     notify sync "${outcome#NEEDS_USER }"
   else
@@ -80,6 +95,6 @@ else
   [[ -f "$S/verify-alert" ]] && notify verify "$(/bin/cat "$S/verify-alert")"
 fi
 # keep the logs short
-for f in "$L" "$F" "$B/compare.log"; do
+for f in "$L" "$F" "$Y" "$B/compare.log"; do
   if [[ -f "$f" && $(/usr/bin/wc -l < "$f") -gt 500 ]]; then /usr/bin/tail -n 300 "$f" > "$f.tmp" && /bin/mv "$f.tmp" "$f"; fi
 done

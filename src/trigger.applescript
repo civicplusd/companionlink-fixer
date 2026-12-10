@@ -4,12 +4,18 @@
 -- "Synchronization Cancelled"); after a failure it retries once. It never presses Cancel: a second
 -- Cancel force-cancels, which CompanionLink warns can duplicate events. Any other sheet is left for you.
 -- If the registration has lapsed (Register button showing), it first re-verifies it (verifyRegistration).
+-- With SYNC="own" in config it leaves CompanionLink alone and only exports Outlook (ownSync).
 property base : ""
 
 on run
 	set base to (POSIX path of (path to application support folder from user domain)) & "CompanionLinkSyncTrigger/"
 	try
-		main()
+		set syncMode to do shell script ". " & quoted form of (base & "config") & " >/dev/null 2>&1; printf %s \"${SYNC:-companionlink}\""
+		if syncMode is "own" then
+			ownSync()
+		else
+			main()
+		end if
 	on error errMsg number errNum
 		if errNum is -1712 then
 			finish("FAILED", "CompanionLink did not respond within 30 s")
@@ -123,6 +129,17 @@ on main()
 		end if
 	end repeat
 end main
+
+-- SYNC="own" in config: CompanionLink isn't used. Only exports Outlook, for calendar_sync.py run.
+on ownSync()
+	try
+		run script (POSIX file (base & "export-outlook.applescript"))
+	on error errMsg number errNum
+		finish("FAILED", "Outlook export failed " & errNum & ": " & errMsg)
+		return
+	end try
+	finish("DONE", "Outlook exported")
+end ownSync
 
 -- Exports Outlook's one-off occurrences for occurrence_fixer.py, which run.sh runs next.
 on exportOccurrences()
