@@ -1,0 +1,17 @@
+# CompanionLink Fixer settings. install.sh copies this to
+# ~/Library/Application Support/CompanionLinkSyncTrigger/config the first time it runs.
+# Plain KEY="value" lines. Re-run install.sh after changing NAME or INTERVAL_MINUTES.
+
+# Short name used in the LaunchAgent label: local.<NAME>.companionlink-sync-trigger
+NAME="you"
+
+# Minutes between syncs.
+INTERVAL_MINUTES="30"
+
+# Outlook calendar to read changed occurrences from: "auto" uses the calendars holding the events
+# CompanionLink has synced, or give a calendar name (as shown in Outlook) or its numeric id.
+OUTLOOK_CALENDAR="auto"
+
+# Google calendar to fix: "auto" uses the one CompanionLink writes to (from its link table),
+# or give a calendar id ("primary" for your main calendar).
+GOOGLE_CALENDAR="auto"

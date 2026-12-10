@@ -1,0 +1,4 @@
+google-api-python-client>=2.100
+google-auth-oauthlib>=1.2
+tzlocal>=5.0
+truststore>=0.9; python_version >= "3.10"

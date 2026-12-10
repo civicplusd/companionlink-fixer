@@ -1,0 +1,106 @@
+# CompanionLink Fixer
+
+Keeps [CompanionLink Sync for Outlook](https://www.companionlink.com/)'s Outlook → Google Calendar sync running unattended on a Mac, and fixes the recurring-meeting changes it fails to sync.
+
+- **Scheduled sync.** A LaunchAgent opens a small helper app every 30 minutes (configurable). The helper:
+  - presses CompanionLink's Synchronize button and waits for the result;
+  - clicks OK on dialogs from finished syncs, and retries once after a failure;
+  - shows a macOS notification when CompanionLink needs you, or when no sync has succeeded for 2 hours.
+- **No Cancel, ever.** It never presses Cancel: a second Cancel force-cancels, which CompanionLink warns can duplicate events.
+- **Registration lapses.** If CompanionLink drops its registration (a bug that hits about every 15 days), the helper presses Register → Verify.
+- **Change marker fix.** `fixmarker.sh` repairs CompanionLink 10.0's Outlook change marker when it gets saved hours in the future. A future marker makes CompanionLink skip Outlook edits.
+- **Occurrence fixer.** CompanionLink 10.0 sends a change to one occurrence of a recurring meeting using the date of that occurrence plus the time of the series' *first* occurrence, in UTC. That address is wrong after a daylight saving time change, and wrong when the occurrence moved to another day. Google rejects those updates, so moved, renamed and cancelled occurrences never reach Google.
+  - After each sync, the helper exports those occurrences from Outlook.
+  - `occurrence_fixer.py` then finds each one in Google by its original start time and patches it to match Outlook.
+  - It changes time, title, location and free/busy, and cancels occurrences you deleted in Outlook.
+  - It only touches events CompanionLink created. It never changes attendees, descriptions or reminders, and it doesn't notify guests.
+
+Everything runs on your Mac. Privacy policy: <https://civicplusd.github.io/companionlink-fixer/privacy.html>
+
+## Requirements
+
+- macOS with Microsoft Outlook for Mac in **Legacy Outlook** mode (New Outlook has no AppleScript support).
+- CompanionLink Sync for Outlook, set up to sync the Outlook calendar to Google. Tested with 10.0 (1159), English UI.
+- Python 3.10 or later as `python3` (for example from python.org or Homebrew), for the occurrence fixer.
+- A free Google Cloud project, for the occurrence fixer's Google sign-in.
+
+## Install
+
+```sh
+git clone https://github.com/civicplusd/companionlink-fixer
+cd companionlink-fixer
+./install.sh
+```
+
+`install.sh` does the following:
+- copies the scripts to `~/Library/Application Support/CompanionLinkSyncTrigger/`;
+- creates `config` there on the first run;
+- builds the helper app `CompanionLink Sync Trigger.app`;
+- sets up a Python virtual environment;
+- loads the LaunchAgent.
+
+Re-run it after `git pull`. It keeps your config, logs, Google sign-in and helper app. Rebuilding the helper app would lose the permissions below.
+
+Then give the helper app its macOS permissions:
+
+1. Go to System Settings → Privacy & Security → Accessibility.
+2. Add `~/Library/Application Support/CompanionLinkSyncTrigger/CompanionLink Sync Trigger.app` (press ⌘⇧G in the file dialog to type the path) and turn it on.
+3. Run it once with `open ~/Library/Application\ Support/CompanionLinkSyncTrigger/CompanionLink\ Sync\ Trigger.app`.
+4. Allow it to control **System Events** and **Microsoft Outlook** when macOS asks. Check `trigger.log` for the result.
+
+## Configuration
+
+Settings live in `~/Library/Application Support/CompanionLinkSyncTrigger/config`. Re-run `install.sh` after changing `NAME` or `INTERVAL_MINUTES`.
+
+| Setting | Default | Meaning |
+| --- | --- | --- |
+| `NAME` | your login name | Used in the LaunchAgent label `local.<NAME>.companionlink-sync-trigger` |
+| `INTERVAL_MINUTES` | `30` | Minutes between syncs |
+| `OUTLOOK_CALENDAR` | `auto` | Outlook calendar to read changed occurrences from. `auto` uses the calendars holding the events CompanionLink has synced. You can also give a calendar name or numeric id. |
+| `GOOGLE_CALENDAR` | `auto` | Google calendar to fix. `auto` uses the calendar CompanionLink writes to, from its link table. You can also give a calendar id, or `primary`. |
+
+## Google sign-in for the occurrence fixer
+
+The scheduled sync works without this. Only the occurrence fixer needs it.
+
+1. In the [Google Cloud console](https://console.cloud.google.com/), create a project and enable the **Google Calendar API**.
+2. Under **Google Auth Platform**:
+   - **Branding:** enter an app name and support email.
+   - **Audience:** choose **External** and add your Google account as a test user.
+   - **Data access:** add the scope `https://www.googleapis.com/auth/calendar.events.owned`.
+3. Under **Clients**, create a client of type **Desktop app** and download its JSON file.
+4. Sign in with the Google account CompanionLink syncs to:
+
+   ```sh
+   cd ~/Library/Application\ Support/CompanionLinkSyncTrigger
+   .venv/bin/python occurrence_fixer.py login --client-secret ~/Downloads/client_secret_XXXX.json
+   ```
+
+5. Preview what it would change: `.venv/bin/python occurrence_fixer.py run --dry-run`
+
+After that, every successful sync runs the fixer and appends to `fixer.log`.
+
+While the app's publishing status is **Testing**, Google expires the sign-in after 7 days. The fixer then fails with a notification, and you run `login` again. To stop that, publish the app under Audience → **Publish app**:
+- Google asks for a homepage and a privacy policy on a domain you control. A fork of this repository with GitHub Pages serving `docs/` works.
+- Because the app isn't verified by Google, the sign-in shows "Google hasn't verified this app" once. Choose Advanced → continue. That's expected for an app only you use.
+- Run `login` again after publishing.
+
+## Files and logs
+
+All in `~/Library/Application Support/CompanionLinkSyncTrigger/`:
+
+| File | Contents |
+| --- | --- |
+| `trigger.log` | Every sync attempt and its outcome |
+| `fixer.log` | What the occurrence fixer changed |
+| `last-result` | Outcome of the latest sync |
+| `state/` | Google sign-in, latest Outlook export, notification timestamps |
+| `config` | Your settings |
+
+## Uninstall
+
+Run `./uninstall.sh` to stop the scheduled syncs. Then delete `~/Library/Application Support/CompanionLinkSyncTrigger` and revoke Google access at <https://myaccount.google.com/permissions>.
+
+## License
+
+MIT. Not affiliated with or endorsed by CompanionLink Software, Microsoft or Google.

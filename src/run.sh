@@ -1,0 +1,74 @@
+#!/bin/zsh
+# Started every INTERVAL_MINUTES (config) by the LaunchAgent that install.sh creates.
+# Runs one sync through the helper app (trigger.applescript) and posts a macOS notification when
+# CompanionLink needs you or no sync has succeeded for STALE_AFTER. After a good sync it runs
+# occurrence_fixer.py, which patches the one-off meeting changes CompanionLink can't sync.
+B="$HOME/Library/Application Support/CompanionLinkSyncTrigger"
+L="$B/trigger.log"
+F="$B/fixer.log"
+S="$B/state"
+STALE_AFTER=$((2 * 3600))
+NOTIFY_EVERY=$((3 * 3600))
+/bin/mkdir -p "$S"
+log() { echo "$(/bin/date) $*" >> "$L"; }
+notify() {   # notify KEY MESSAGE: at most once per NOTIFY_EVERY for each KEY
+  local f="$S/notice-$1" now=$(/bin/date +%s)
+  (( now - $(/bin/cat "$f" 2>/dev/null || echo 0) < NOTIFY_EVERY )) && return
+  /usr/bin/osascript -e 'on run argv' -e 'display notification (item 1 of argv) with title "Calendar sync needs attention"' -e 'end run' "${2[1,200]}" \
+    && echo $now > "$f" && log "NOTIFIED: $2"
+}
+fix_occurrences() {   # needs the fixer's Google sign-in and an Outlook export from this run
+  [[ -f "$S/google_token.json" && -f "$S/outlook-occurrences.txt" ]] || return
+  if (( $(/bin/date +%s) - $(/usr/bin/stat -f %m "$S/outlook-occurrences.txt") > 900 )); then
+    log "FIXER SKIPPED: no fresh Outlook export"
+    return
+  fi
+  "$B/.venv/bin/python" "$B/occurrence_fixer.py" run >> "$F" 2>&1
+  local rc=$?
+  if (( rc == 0 )); then
+    /bin/rm -f "$S/notice-fixer"
+  else
+    log "FIXER FAILED (exit $rc), see fixer.log"
+    notify fixer "Fixing moved/cancelled meetings in Google failed, see fixer.log. If the Google sign-in expired, run occurrence_fixer.py login."
+  fi
+}
+
+# First run: count CompanionLink's own last write as the last good sync.
+[[ -f "$S/last-success" ]] || /usr/bin/stat -f %m "$HOME/Library/Application Support/CompanionLink/calendar-outlook-google.plist" > "$S/last-success" 2>/dev/null
+
+if ! /usr/bin/pgrep -xq "Microsoft Outlook"; then
+  log "SKIP: Outlook is not running"
+else
+  "$B/fixmarker.sh"
+  /bin/rm -f "$B/last-result"
+  /usr/bin/open -W -g "$B/CompanionLink Sync Trigger.app" &
+  opener=$!
+  for i in {1..150}; do   # a run takes at most ~22 min (two 10-min waits); stop the helper at 25
+    kill -0 $opener 2>/dev/null || break
+    /bin/sleep 10
+  done
+  if kill -0 $opener 2>/dev/null; then
+    /usr/bin/pkill -f "CompanionLink Sync Trigger.app/Contents/MacOS/applet"
+    kill $opener 2>/dev/null
+    echo "FAILED helper app ran over 25 min and was stopped" > "$B/last-result"
+    log "FAILED: helper app ran over 25 min and was stopped"
+  fi
+  outcome=$(/bin/cat "$B/last-result" 2>/dev/null || echo "FAILED helper app wrote no result")
+  now=$(/bin/date +%s)
+  if [[ $outcome == DONE* ]]; then
+    echo $now > "$S/last-success"
+    /bin/rm -f "$S/notice-sync"
+    fix_occurrences
+  elif [[ $outcome == NEEDS_USER* ]]; then
+    notify sync "${outcome#NEEDS_USER }"
+  else
+    last_ok=$(/bin/cat "$S/last-success" 2>/dev/null || echo 0)
+    (( now - last_ok > STALE_AFTER )) && notify sync "No successful sync since $(/bin/date -r $last_ok '+%a %b %-d, %-I:%M %p'). Last try: $outcome"
+  fi
+  # written by trigger.applescript when CompanionLink's registration lapsed and Verify failed
+  [[ -f "$S/verify-alert" ]] && notify verify "$(/bin/cat "$S/verify-alert")"
+fi
+# keep the logs short
+for f in "$L" "$F"; do
+  if [[ -f "$f" && $(/usr/bin/wc -l < "$f") -gt 500 ]]; then /usr/bin/tail -n 300 "$f" > "$f.tmp" && /bin/mv "$f.tmp" "$f"; fi
+done
