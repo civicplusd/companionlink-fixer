@@ -119,14 +119,69 @@ def check_account(svc) -> None:
              "wrong Google account, or set GOOGLE_CALENDAR in config")
 
 
+def browser_sign_in(flow, timeout: float = 1800):
+    """Like InstalledAppFlow.run_local_server, which gives up on the first connection to its port even
+    when that sends no request (a browser preconnect). This serves every connection until Google's
+    redirect arrives."""
+    import socketserver
+    import threading
+    import webbrowser
+    import wsgiref.simple_server
+    import wsgiref.util
+    from urllib.parse import parse_qs, urlsplit
+
+    redirect = {}
+    arrived = threading.Event()
+
+    def app(environ, start_response):
+        uri = wsgiref.util.request_uri(environ)
+        query = parse_qs(urlsplit(uri).query)
+        if "code" not in query and "error" not in query:
+            start_response("404 Not Found", [("Content-Type", "text/plain")])
+            return [b""]
+        redirect.update(uri=uri, error=query.get("error", [""])[0])
+        arrived.set()
+        start_response("200 OK", [("Content-Type", "text/plain; charset=utf-8")])
+        return [b"CompanionLink Fixer: sign-in finished. You can close this window."]
+
+    class Handler(wsgiref.simple_server.WSGIRequestHandler):
+        timeout = 30  # drop connections that never send a request
+
+        def log_message(self, *args):
+            pass
+
+    class Server(socketserver.ThreadingMixIn, wsgiref.simple_server.WSGIServer):
+        daemon_threads = True
+        block_on_close = False
+
+        def handle_error(self, request, client_address):
+            pass
+
+    server = wsgiref.simple_server.make_server("localhost", 0, app, server_class=Server, handler_class=Handler)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    try:
+        flow.redirect_uri = f"http://localhost:{server.server_port}/"
+        url, _ = flow.authorization_url(prompt="consent")
+        log(f"opening the Google sign-in in your browser; if it doesn't open, visit:\n{url}")
+        webbrowser.open(url, new=1)
+        if not arrived.wait(timeout):
+            sys.exit("timed out waiting for the Google sign-in")
+    finally:
+        server.shutdown()
+        server.server_close()
+    if redirect["error"]:
+        sys.exit(f"Google sign-in not completed: {redirect['error']}")
+    flow.fetch_token(authorization_response=redirect["uri"].replace("http://", "https://", 1))
+    return flow.credentials
+
+
 def login(client_secret: Path) -> None:
     from google_auth_oauthlib.flow import InstalledAppFlow
 
     if client_secret != CLIENT_SECRET:
         write_private(CLIENT_SECRET, client_secret.read_text())
     flow = InstalledAppFlow.from_client_secrets_file(str(CLIENT_SECRET), SCOPES)
-    creds = flow.run_local_server(port=0, prompt="consent", timeout_seconds=1800)
-    write_private(TOKEN, creds.to_json())
+    write_private(TOKEN, browser_sign_in(flow).to_json())
     check_account(service())
     log("Google sign-in saved and verified")
 
