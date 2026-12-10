@@ -12,7 +12,7 @@ Keeps [CompanionLink Sync for Outlook](https://www.companionlink.com/)'s Outlook
 - **Occurrence fixer.** CompanionLink 10.0 sends a change to one occurrence of a recurring meeting using the date of that occurrence plus the time of the series' *first* occurrence, in UTC. That address is wrong after a daylight saving time change, and wrong when the occurrence moved to another day. Google rejects those updates, so moved, renamed and cancelled occurrences never reach Google.
   - After each sync, the helper exports those occurrences from Outlook.
   - `occurrence_fixer.py` then finds each one in Google by its original start time and patches it to match Outlook.
-  - It changes time, title, location and free/busy, and cancels occurrences you deleted in Outlook.
+  - It changes time, title, location and free/busy, and removes occurrences that were cancelled or deleted in Outlook.
   - It only touches events CompanionLink created. It never changes attendees, descriptions or reminders, and it doesn't notify guests.
 
 Everything runs on your Mac. Privacy policy: <https://civicplusd.github.io/companionlink-fixer/privacy.html>
@@ -20,7 +20,7 @@ Everything runs on your Mac. Privacy policy: <https://civicplusd.github.io/compa
 ## Requirements
 
 - macOS with Microsoft Outlook for Mac in **Legacy Outlook** mode (New Outlook has no AppleScript support).
-- CompanionLink Sync for Outlook, set up to sync the Outlook calendar to Google. Tested with 10.0 (1159), English UI.
+- CompanionLink Sync for Outlook, set up to sync the Outlook calendar to Google. Tested with 10.0 (1159) and Outlook in English (the fixer spots cancelled meetings by their "Canceled:" title).
 - Python 3.10 or later as `python3` (for example from python.org or Homebrew), for the occurrence fixer.
 - A free Google Cloud project, for the occurrence fixer's Google sign-in.
 

@@ -3,8 +3,9 @@
 CompanionLink addresses a moved, renamed or cancelled occurrence by its series' first start time,
 which is off by an hour across daylight saving time (and by days for moves), so Google rejects it.
 This reads those occurrences from Outlook (state/outlook-occurrences.txt, written by
-export-outlook.applescript), finds each Google occurrence by its original start, and patches it.
-Only occurrences of series that CompanionLink created (its link table) are touched.
+export-outlook.applescript), finds each Google occurrence by its original start, and patches it, or
+removes it if the meeting was cancelled. Only occurrences of series that CompanionLink created (its
+link table) are touched.
 
   occurrence_fixer.py login [--client-secret PATH]
   occurrence_fixer.py run [--dry-run]
@@ -33,6 +34,8 @@ CLIENT_SECRET = STATE / "google_client_secret.json"
 EXPORT = STATE / "outlook-occurrences.txt"
 LINKS = Path.home() / "Library" / "Application Support" / "CompanionLink" / "calendar-outlook-google.plist"
 SCOPES = ["https://www.googleapis.com/auth/calendar.events.owned"]
+# Outlook keeps an occurrence the organizer cancelled, titled with this prefix; it's removed in Google.
+CANCELED_PREFIXES = ("canceled:", "cancelled:")
 TZ_NAME = get_localzone_name()
 ZONE = ZoneInfo(TZ_NAME)
 
@@ -290,7 +293,7 @@ def run(dry_run: bool) -> None:
     gids = links()
     svc = service()
     verb = "would fix" if dry_run else "fixed"
-    stats = {"right": 0, "fixed": 0, "missing": 0, "unlinked": 0, "cancelled": 0, "errors": 0}
+    stats = {"right": 0, "fixed": 0, "removed": 0, "missing": 0, "unlinked": 0, "cancelled": 0, "errors": 0}
     one_offs = set()
     for o in occs:
         gid = gids.get(o["series"])
@@ -303,6 +306,16 @@ def run(dry_run: bool) -> None:
             if inst is None:
                 stats["missing"] += 1
                 log(f"no Google occurrence for {o['subject']!r} originally at {o['orig']}")
+                continue
+            if o["subject"].lower().startswith(CANCELED_PREFIXES):
+                if inst.get("status") == "cancelled":
+                    stats["right"] += 1
+                    continue
+                log(f"{'would remove' if dry_run else 'removed'} {o['subject']!r} (originally {o['orig']}): cancelled in Outlook")
+                if not dry_run:
+                    svc.events().delete(calendarId=calendar_id(), eventId=inst["id"],
+                                        sendUpdates="none").execute(num_retries=3)
+                stats["removed"] += 1
                 continue
             tz = inst.get("start", {}).get("timeZone") or TZ_NAME
             start, end = google_time(o["start"], o["all_day"], tz), google_time(o["end"], o["all_day"], tz)
@@ -353,6 +366,7 @@ def run(dry_run: bool) -> None:
                 stats["errors"] += 1
                 log(f"error cancelling occurrence at {orig}: HTTP {e.resp.status}")
     log(f"{'DRY RUN ' if dry_run else ''}one-offs {len(occs)}: {stats['right']} already right, {stats['fixed']} {verb}, "
+        f"{stats['removed']} {'would remove' if dry_run else 'removed'} as cancelled, "
         f"{stats['missing']} not in Google, {stats['unlinked']} not CompanionLink's; "
         f"deleted occurrences cancelled {stats['cancelled']}; errors {stats['errors']}")
     if stats["errors"]:

@@ -7,7 +7,7 @@ CompanionLink Fixer is a small, free, open-source helper for Macs that sync a Mi
 ## What it does
 
 - **Runs the sync on a schedule.** Every 30 minutes (configurable) it presses CompanionLink's Synchronize button, waits for the result, clears finished dialogs, retries once after a failure, and shows a macOS notification when CompanionLink needs you.
-- **Fixes changed meetings that CompanionLink misses.** CompanionLink fails to update single occurrences of recurring meetings in Google Calendar after daylight saving time changes, or when an occurrence moves to another day. CompanionLink Fixer reads those occurrences from Outlook and updates the matching occurrences in Google Calendar: their time, title, location and free/busy status, and it cancels occurrences you deleted in Outlook.
+- **Fixes changed meetings that CompanionLink misses.** CompanionLink fails to update single occurrences of recurring meetings in Google Calendar after daylight saving time changes, or when an occurrence moves to another day. CompanionLink Fixer reads those occurrences from Outlook and updates the matching occurrences in Google Calendar: their time, title, location and free/busy status, and it removes occurrences that were cancelled or deleted in Outlook.
 
 ## How it uses your Google data
 
