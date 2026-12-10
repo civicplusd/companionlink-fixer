@@ -77,6 +77,8 @@ The scheduled sync works without this. Only the occurrence fixer needs it.
    .venv/bin/python occurrence_fixer.py login --client-secret ~/Downloads/client_secret_XXXX.json
    ```
 
+   `login` opens the sign-in in your default browser and also prints its link. If Google answers "400. That's an error", for example because your browser profile is signed in to a work account, open the printed link in a private or incognito window on the same Mac.
+
 5. Preview what it would change: `.venv/bin/python occurrence_fixer.py run --dry-run`
 
 After that, every successful sync runs the fixer in dry-run mode and logs what it would change to `fixer.log`. When that looks right, set `FIXER="apply"` in `config`.
