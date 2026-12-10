@@ -58,6 +58,7 @@ Settings live in `~/Library/Application Support/CompanionLinkSyncTrigger/config`
 | `INTERVAL_MINUTES` | `30` | Minutes between syncs |
 | `OUTLOOK_CALENDAR` | `auto` | Outlook calendar to read changed occurrences from. `auto` uses the calendars holding the events CompanionLink has synced. You can also give a calendar name or numeric id. |
 | `GOOGLE_CALENDAR` | `auto` | Google calendar to fix. `auto` uses the calendar CompanionLink writes to, from its link table. You can also give a calendar id, or `primary`. |
+| `FIXER` | `dry-run` | What the occurrence fixer does after each sync. `dry-run` only logs what it would change to `fixer.log`. `apply` makes the changes in Google. `off` skips it. |
 
 ## Google sign-in for the occurrence fixer
 
@@ -78,7 +79,7 @@ The scheduled sync works without this. Only the occurrence fixer needs it.
 
 5. Preview what it would change: `.venv/bin/python occurrence_fixer.py run --dry-run`
 
-After that, every successful sync runs the fixer and appends to `fixer.log`.
+After that, every successful sync runs the fixer in dry-run mode and logs what it would change to `fixer.log`. When that looks right, set `FIXER="apply"` in `config`.
 
 While the app's publishing status is **Testing**, Google expires the sign-in after 7 days. The fixer then fails with a notification, and you run `login` again. To stop that, publish the app under Audience → **Publish app**:
 - Google asks for a homepage and a privacy policy on a domain you control. A fork of this repository with GitHub Pages serving `docs/` works.

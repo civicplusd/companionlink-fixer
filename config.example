@@ -15,3 +15,7 @@ OUTLOOK_CALENDAR="auto"
 # Google calendar to fix: "auto" uses the one CompanionLink writes to (from its link table),
 # or give a calendar id ("primary" for your main calendar).
 GOOGLE_CALENDAR="auto"
+
+# What the occurrence fixer does after each sync: "dry-run" only logs what it would change to
+# fixer.log, "apply" makes the changes in Google, "off" skips it.
+FIXER="dry-run"

@@ -4,6 +4,8 @@
 # CompanionLink needs you or no sync has succeeded for STALE_AFTER. After a good sync it runs
 # occurrence_fixer.py, which patches the one-off meeting changes CompanionLink can't sync.
 B="$HOME/Library/Application Support/CompanionLinkSyncTrigger"
+FIXER=dry-run
+[[ -f "$B/config" ]] && source "$B/config"
 L="$B/trigger.log"
 F="$B/fixer.log"
 S="$B/state"
@@ -18,12 +20,14 @@ notify() {   # notify KEY MESSAGE: at most once per NOTIFY_EVERY for each KEY
     && echo $now > "$f" && log "NOTIFIED: $2"
 }
 fix_occurrences() {   # needs the fixer's Google sign-in and an Outlook export from this run
-  [[ -f "$S/google_token.json" && -f "$S/outlook-occurrences.txt" ]] || return
+  [[ $FIXER != off && -f "$S/google_token.json" && -f "$S/outlook-occurrences.txt" ]] || return
   if (( $(/bin/date +%s) - $(/usr/bin/stat -f %m "$S/outlook-occurrences.txt") > 900 )); then
     log "FIXER SKIPPED: no fresh Outlook export"
     return
   fi
-  "$B/.venv/bin/python" "$B/occurrence_fixer.py" run >> "$F" 2>&1
+  local mode=(--dry-run)
+  [[ $FIXER == apply ]] && mode=()
+  "$B/.venv/bin/python" "$B/occurrence_fixer.py" run $mode >> "$F" 2>&1
   local rc=$?
   if (( rc == 0 )); then
     /bin/rm -f "$S/notice-fixer"
