@@ -14,6 +14,7 @@ Keeps [CompanionLink Sync for Outlook](https://www.companionlink.com/)'s Outlook
   - `occurrence_fixer.py` then finds each one in Google by its original start time and patches it to match Outlook.
   - It changes time, title, location and free/busy, and removes occurrences that were cancelled or deleted in Outlook.
   - It only touches events CompanionLink created. It never changes attendees, descriptions or reminders, and it doesn't notify guests.
+- **Location and cancellation repair.** Outlook wraps long lines, and CompanionLink keeps a space where each line wrapped, so long locations such as Zoom links get a space in the middle and break. CompanionLink also leaves one-time meetings cancelled in Outlook in Google. After the occurrence fixer, `calendar_sync.py repair` sets the location of each of CompanionLink's events back to Outlook's and removes those cancelled meetings, from today on.
 
 Everything runs on your Mac. Privacy policy: <https://civicplusd.github.io/companionlink-fixer/privacy.html>
 
@@ -58,7 +59,7 @@ Settings live in `~/Library/Application Support/CompanionLinkSyncTrigger/config`
 | `INTERVAL_MINUTES` | `30` | Minutes between syncs |
 | `OUTLOOK_CALENDAR` | `auto` | Outlook calendar to read changed occurrences from. `auto` uses the calendars holding the events CompanionLink has synced. You can also give a calendar name or numeric id. |
 | `GOOGLE_CALENDAR` | `auto` | Google calendar to fix. `auto` uses the calendar CompanionLink writes to, from its link table. You can also give a calendar id, or `primary`. |
-| `FIXER` | `dry-run` | What the occurrence fixer does after each sync. `dry-run` only logs what it would change to `fixer.log`. `apply` makes the changes in Google. `off` skips it. |
+| `FIXER` | `dry-run` | What the occurrence fixer and the location and cancellation repair do after each sync. `dry-run` only logs what it would change to `fixer.log`. `apply` makes the changes in Google. `off` skips it. |
 | `COMPARE` | `off` | Experimental. `on` compares Google with Outlook after each sync. See below. |
 
 ## Comparing Google with Outlook (experimental)

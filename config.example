@@ -16,8 +16,9 @@ OUTLOOK_CALENDAR="auto"
 # or give a calendar id ("primary" for your main calendar).
 GOOGLE_CALENDAR="auto"
 
-# What the occurrence fixer does after each sync: "dry-run" only logs what it would change to
-# fixer.log, "apply" makes the changes in Google, "off" skips it.
+# What the occurrence fixer and the location and cancellation repair do after each sync:
+# "dry-run" only logs what they would change to fixer.log, "apply" makes the changes in Google,
+# "off" skips them.
 FIXER="dry-run"
 
 # Experimental: "on" compares Google with Outlook after each sync, without changing either, and

@@ -2,7 +2,8 @@
 # Started every INTERVAL_MINUTES (config) by the LaunchAgent that install.sh creates.
 # Runs one sync through the helper app (trigger.applescript) and posts a macOS notification when
 # CompanionLink needs you or no sync has succeeded for STALE_AFTER. After a good sync it runs
-# occurrence_fixer.py, which patches the one-off meeting changes CompanionLink can't sync, and with
+# occurrence_fixer.py, which patches the one-off meeting changes CompanionLink can't sync, then
+# calendar_sync.py repair (locations CompanionLink broke, cancelled one-time meetings), and with
 # COMPARE=on, calendar_sync.py's read-only comparison of Google with Outlook.
 B="$HOME/Library/Application Support/CompanionLinkSyncTrigger"
 FIXER=dry-run COMPARE=off
@@ -26,15 +27,15 @@ fix_occurrences() {   # needs the fixer's Google sign-in and an Outlook export f
     log "FIXER SKIPPED: no fresh Outlook export"
     return
   fi
-  local mode=(--dry-run)
+  local mode=(--dry-run) rc=0
   [[ $FIXER == apply ]] && mode=()
-  "$B/.venv/bin/python" "$B/occurrence_fixer.py" run $mode >> "$F" 2>&1
-  local rc=$?
+  "$B/.venv/bin/python" "$B/occurrence_fixer.py" run $mode >> "$F" 2>&1 || rc=$?
+  "$B/.venv/bin/python" "$B/calendar_sync.py" repair $mode >> "$F" 2>&1 || rc=$?
   if (( rc == 0 )); then
     /bin/rm -f "$S/notice-fixer"
   else
     log "FIXER FAILED (exit $rc), see fixer.log"
-    notify fixer "Fixing moved/cancelled meetings in Google failed, see fixer.log. If the Google sign-in expired, run occurrence_fixer.py login."
+    notify fixer "Fixing meetings in Google failed, see fixer.log. If the Google sign-in expired, run occurrence_fixer.py login."
   fi
 }
 compare_calendars() {   # read-only report of how Google differs from Outlook (calendar_sync.py)

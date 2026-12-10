@@ -8,20 +8,21 @@ This policy covers CompanionLink Fixer, the open-source software published at [g
 
 ## What it accesses
 
-- **Your Outlook calendar, on your Mac.** After each CompanionLink sync it reads, through Outlook's AppleScript interface, the start and end times, title, location and free/busy status of changed occurrences of recurring meetings, and the list of deleted occurrences of the series CompanionLink syncs.
+- **Your Outlook calendar, on your Mac.** After each CompanionLink sync it reads, through Outlook's AppleScript interface, the events of the calendars CompanionLink syncs: one-time events from today to about 6 months ahead, and every recurring series. It reads them as Outlook's iCalendar data: times, repeat rules, title, location, description and free/busy status, plus details it doesn't use, such as the organizer and attendees.
 - **CompanionLink's link table, on your Mac.** It reads which Google events CompanionLink created for which Outlook events.
-- **Your Google Calendar, with your permission.** With the `calendar.events.owned` permission you grant when signing in, it reads the occurrences of the recurring events CompanionLink created on the calendar CompanionLink syncs to, and updates or cancels them to match Outlook.
+- **Your Google Calendar, with your permission.** With the `calendar.events.owned` permission you grant when signing in, it reads the events on the calendar CompanionLink syncs to, from today to about 6 months ahead. It changes only the events CompanionLink created there: it updates their time, title, location and free/busy status to match Outlook, and removes meetings that were cancelled or deleted in Outlook.
 
 ## How it uses that data
 
-Only to make those occurrences in Google Calendar match Outlook. It doesn't read or change other events, attendees, descriptions or reminders, and it doesn't send updates to guests. It doesn't use the data for advertising, analytics, profiling or training AI models.
+Only to make CompanionLink's events in Google Calendar match Outlook, and, if you turn on the comparison, to write a report of how they differ to a file on your Mac. It doesn't change other events, attendees, descriptions or reminders, and it doesn't send updates to guests. It doesn't use the data for advertising, analytics, profiling or training AI models.
 
 ## Where data is stored
 
 Everything stays on your Mac, in `~/Library/Application Support/CompanionLinkSyncTrigger`:
 
 - the Google sign-in (an OAuth token), in a file only your user account can read;
-- the latest export of changed Outlook occurrences, replaced after every sync;
+- the latest Outlook export, replaced after every sync, in a folder only your user account can open;
+- if you turn on the comparison, its latest report, in the same folder;
 - logs of what was changed.
 
 Calendar data travels only between your Mac and Google's servers, over HTTPS. Nothing is sent to the authors or any third party.
