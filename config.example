@@ -19,3 +19,7 @@ GOOGLE_CALENDAR="auto"
 # What the occurrence fixer does after each sync: "dry-run" only logs what it would change to
 # fixer.log, "apply" makes the changes in Google, "off" skips it.
 FIXER="dry-run"
+
+# Experimental: "on" compares Google with Outlook after each sync, without changing either, and
+# writes the differences to state/compare-report.txt (a summary goes to compare.log).
+COMPARE="off"

@@ -2,9 +2,10 @@
 # Started every INTERVAL_MINUTES (config) by the LaunchAgent that install.sh creates.
 # Runs one sync through the helper app (trigger.applescript) and posts a macOS notification when
 # CompanionLink needs you or no sync has succeeded for STALE_AFTER. After a good sync it runs
-# occurrence_fixer.py, which patches the one-off meeting changes CompanionLink can't sync.
+# occurrence_fixer.py, which patches the one-off meeting changes CompanionLink can't sync, and with
+# COMPARE=on, calendar_sync.py's read-only comparison of Google with Outlook.
 B="$HOME/Library/Application Support/CompanionLinkSyncTrigger"
-FIXER=dry-run
+FIXER=dry-run COMPARE=off
 [[ -f "$B/config" ]] && source "$B/config"
 L="$B/trigger.log"
 F="$B/fixer.log"
@@ -36,6 +37,10 @@ fix_occurrences() {   # needs the fixer's Google sign-in and an Outlook export f
     notify fixer "Fixing moved/cancelled meetings in Google failed, see fixer.log. If the Google sign-in expired, run occurrence_fixer.py login."
   fi
 }
+compare_calendars() {   # read-only report of how Google differs from Outlook (calendar_sync.py)
+  [[ $COMPARE == on && -f "$S/google_token.json" && -f "$S/outlook-calendar.txt" ]] || return
+  "$B/.venv/bin/python" "$B/calendar_sync.py" compare >> "$B/compare.log" 2>&1 || log "COMPARE FAILED, see compare.log"
+}
 
 # First run: count CompanionLink's own last write as the last good sync.
 [[ -f "$S/last-success" ]] || /usr/bin/stat -f %m "$HOME/Library/Application Support/CompanionLink/calendar-outlook-google.plist" > "$S/last-success" 2>/dev/null
@@ -63,6 +68,7 @@ else
     echo $now > "$S/last-success"
     /bin/rm -f "$S/notice-sync"
     fix_occurrences
+    compare_calendars
   elif [[ $outcome == NEEDS_USER* ]]; then
     notify sync "${outcome#NEEDS_USER }"
   else
@@ -73,6 +79,6 @@ else
   [[ -f "$S/verify-alert" ]] && notify verify "$(/bin/cat "$S/verify-alert")"
 fi
 # keep the logs short
-for f in "$L" "$F"; do
+for f in "$L" "$F" "$B/compare.log"; do
   if [[ -f "$f" && $(/usr/bin/wc -l < "$f") -gt 500 ]]; then /usr/bin/tail -n 300 "$f" > "$f.tmp" && /bin/mv "$f.tmp" "$f"; fi
 done

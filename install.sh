@@ -7,6 +7,7 @@ SRC=${0:A:h}
 B="$HOME/Library/Application Support/CompanionLinkSyncTrigger"
 APP="$B/CompanionLink Sync Trigger.app"
 /bin/mkdir -p "$B/state"
+/bin/chmod 700 "$B/state"   # holds the Google sign-in and calendar exports
 
 if [[ ! -f "$B/config" ]]; then
   name=$(/usr/bin/id -un | /usr/bin/cut -d. -f1 | /usr/bin/tr -cd 'A-Za-z0-9-')
@@ -17,7 +18,7 @@ source "$B/config"
 : ${NAME:=me} ${INTERVAL_MINUTES:=30}
 LABEL="local.$NAME.companionlink-sync-trigger"
 
-/bin/cp "$SRC"/src/{trigger.applescript,export-outlook.applescript,occurrence_fixer.py,run.sh,fixmarker.sh} "$B/"
+/bin/cp "$SRC"/src/{trigger.applescript,export-outlook.applescript,occurrence_fixer.py,calendar_sync.py,run.sh,fixmarker.sh} "$B/"
 /bin/chmod +x "$B/run.sh" "$B/fixmarker.sh"
 
 if [[ ! -d "$APP" ]]; then

@@ -59,6 +59,20 @@ Settings live in `~/Library/Application Support/CompanionLinkSyncTrigger/config`
 | `OUTLOOK_CALENDAR` | `auto` | Outlook calendar to read changed occurrences from. `auto` uses the calendars holding the events CompanionLink has synced. You can also give a calendar name or numeric id. |
 | `GOOGLE_CALENDAR` | `auto` | Google calendar to fix. `auto` uses the calendar CompanionLink writes to, from its link table. You can also give a calendar id, or `primary`. |
 | `FIXER` | `dry-run` | What the occurrence fixer does after each sync. `dry-run` only logs what it would change to `fixer.log`. `apply` makes the changes in Google. `off` skips it. |
+| `COMPARE` | `off` | Experimental. `on` compares Google with Outlook after each sync. See below. |
+
+## Comparing Google with Outlook (experimental)
+
+This is the first step toward syncing without CompanionLink. With `COMPARE="on"`, each successful sync also runs `calendar_sync.py compare`, which changes nothing in Outlook or Google:
+1. The helper exports each Outlook event in the next 6 months, and every recurring series, as Outlook's iCalendar text.
+2. `calendar_sync.py` expands that into individual occurrences: repeat rules, deleted dates and changed occurrences, in each event's own time zone.
+3. It matches those occurrences with what Google shows for the events CompanionLink created.
+4. It writes every difference to `state/compare-report.txt`:
+   - missing in Google;
+   - extra in Google;
+   - different time, title, location or free/busy.
+
+   It also appends a one-line summary to `compare.log`.
 
 ## Google sign-in for the occurrence fixer
 
@@ -96,6 +110,7 @@ All in `~/Library/Application Support/CompanionLinkSyncTrigger/`:
 | --- | --- |
 | `trigger.log` | Every sync attempt and its outcome |
 | `fixer.log` | What the occurrence fixer changed |
+| `compare.log` | One line per comparison of Google with Outlook (`COMPARE="on"`) |
 | `last-result` | Outcome of the latest sync |
 | `state/` | Google sign-in, latest Outlook export, notification timestamps |
 | `config` | Your settings |
